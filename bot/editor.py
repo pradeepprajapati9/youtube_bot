@@ -38,17 +38,38 @@ def _fit_cover(clip):
     return clip.cropped(x_center=clip.w / 2, y_center=clip.h / 2, width=W, height=H)
 
 
+def _clean_video(path: str) -> str:
+    # keep only the video stream (drops timecode/data tracks moviepy can't parse)
+    import subprocess
+    import imageio_ffmpeg
+    out = os.path.splitext(path)[0] + "_clean.mp4"
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error",
+                    "-i", path, "-map", "0:v:0", "-c", "copy",
+                    "-map_metadata", "-1", "-map_metadata:s:v", "-1",
+                    "-write_tmcd", "0", out], check=True)
+    return out
+
+
+def _video_clip(path: str, duration: float):
+    clip = _fit_cover(VideoFileClip(path).without_audio())
+    if clip.duration < duration:
+        n = int(duration / clip.duration) + 1
+        clip = concatenate_videoclips([clip] * n)
+    return clip.subclipped(0, duration)
+
+
 def _visual(path: str, kind: str, duration: float):
     """A background clip for one scene, exactly `duration` long."""
     if kind == "video" and os.path.exists(path):
         try:
-            clip = _fit_cover(VideoFileClip(path).without_audio())
-            if clip.duration < duration:
-                n = int(duration / clip.duration) + 1
-                clip = concatenate_videoclips([clip] * n)
-            return clip.subclipped(0, duration)
+            return _video_clip(path, duration)
         except Exception as ex:
-            print(f"[editor] video scene failed ({ex})")
+            print(f"[editor] video scene failed, retrying cleaned copy ({str(ex)[:120]})")
+        try:
+            return _video_clip(_clean_video(path), duration)
+        except Exception as ex:
+            print(f"[editor] cleaned video also failed, using plain background ({str(ex)[:120]})")
+        return ColorClip((W, H), color=(18, 22, 38)).with_duration(duration)
     if os.path.exists(path):
         # Ken-Burns via PAN: enlarge the image ONCE (cheap static resize) and
         # translate it across the frame. Direction varies per scene so the motion
