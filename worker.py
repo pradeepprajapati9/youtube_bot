@@ -25,7 +25,9 @@ for _s in (sys.stdout, sys.stderr):
 
 import requests
 import config
-from bot import script_gen, voiceover, visuals, editor, uploader
+from bot import script_gen, voiceover, visuals, editor, uploader, story
+
+STORY_CATEGORY = "Cartoon Stories"
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
@@ -114,18 +116,52 @@ def recent_titles(user_id, limit=25):
         return []
 
 
-def build_video(job, base, avoid_titles=None):
+def series_name(job) -> str:
+    # niche name without emoji, e.g. "Extreme Places"
+    raw = job.get("subcategory") or job.get("category") or "Amazing Facts"
+    return "".join(c for c in raw if c.isalnum() or c in " &'-").strip() or "Amazing Facts"
+
+
+def next_episode(user_id, series: str) -> int:
+    """Episode no. = how many of this user's uploads already carry '<series> #'."""
+    try:
+        rows = sb_get("jobs", user_id=f"eq.{user_id}", status="eq.done",
+                      title=f"ilike.*{series} #*", select="id", limit="5000")
+        return len(rows) + 1
+    except Exception:
+        return 0
+
+
+def _series_title(title: str, series: str, ep: int) -> str:
+    # "<hook title> | Extreme Places #12 #Shorts" (fits YouTube's 100-char limit)
+    core = title.replace("#Shorts", "").replace("#shorts", "").strip(" |-")
+    tail = f" | {series} #{ep} #Shorts"
+    return core[:100 - len(tail)].rstrip(" |-,:") + tail
+
+
+def build_video(job, base, avoid_titles=None, episode=0):
     cat = job.get("category") or ""
     sub = job.get("subcategory") or ""
     topic = sub or cat or "Amazing facts"
     field = f"{cat} > {sub}".strip(" >")
+    series = series_name(job)
     ctx = (f"This faceless channel's fixed niche is '{field}'. Pick ONE fresh, specific, "
            f"fascinating idea strictly within this niche; vary it so videos never repeat.")
+    if episode:
+        ctx += (f" This video is episode #{episode} of the channel's daily series '{series}'. "
+                f"In the FINAL scene, replace the generic subscribe line with exactly this idea: "
+                f"'Follow for {series} number {episode + 1} tomorrow.' Keep the title under "
+                f"65 characters (a series tag gets appended).")
     if avoid_titles:
         ctx += (" Do NOT repeat or closely resemble any of these already-made videos: "
                 + "; ".join(avoid_titles[:25]) + ". Choose a clearly different topic.")
 
+    if STORY_CATEGORY in cat or (job.get("format") or "") == "story":
+        return build_story(sub or "Twist Endings", base, ctx, series, episode)
+
     meta = script_gen.generate(topic, ctx)
+    if episode:
+        meta["title"] = _series_title(meta["title"], series, episode)
     # STRICT safety gate — never auto-upload clearly unsafe content, whatever the niche.
     if not script_gen.is_safe(meta):
         raise RuntimeError("script failed safety check — skipped, not uploaded")
@@ -141,6 +177,22 @@ def build_video(job, base, avoid_titles=None):
     out = base + ".mp4"
     editor.build_slideshow(scenes, out)
     return out, meta, credits
+
+
+def build_story(genre, base, ctx, series, episode):
+    """Story mode: original cartoon story video with its own soundtrack."""
+    meta = story.write_story(genre, ctx)
+    if not script_gen.is_safe(meta):
+        raise RuntimeError("story failed safety check — skipped, not uploaded")
+    title = meta.get("title") or f"{genre} #Shorts"
+    if "#short" not in title.lower():
+        title = title[:88] + " #Shorts"
+    meta["title"] = _series_title(title, series, episode) if episode else title[:100]
+    tags = (meta.get("tags") or []) + ["shorts", "story", "cartoon", "kahani"]
+    meta["tags"] = list(dict.fromkeys(t.strip() for t in tags if t.strip()))[:12]
+    meta["description"] = (meta.get("description") or genre) + "\n\n#Shorts #story #cartoon"
+    out = story.build(meta, base, genre)
+    return out, meta, ["Images: AI-generated (Pollinations)"]
 
 
 def _description(meta, credits):
@@ -169,7 +221,8 @@ def process(job):
         # get the user's access token FIRST -> fail fast if auth is broken (no wasted build)
         token = access_token_for(uid)
         _apply_language(job.get("language"))
-        video, meta, credits = build_video(job, base, avoid_titles=recent_titles(uid))
+        ep = next_episode(uid, series_name(job))
+        video, meta, credits = build_video(job, base, avoid_titles=recent_titles(uid), episode=ep)
         url = uploader.upload_with_token(video, meta["title"], _description(meta, credits),
                                          meta["tags"], token, PRIVACY)
         sb_patch("jobs", {"status": "done", "video_url": url, "title": meta["title"]}, id=f"eq.{jid}")

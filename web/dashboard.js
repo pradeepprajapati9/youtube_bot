@@ -239,6 +239,8 @@
     "🧘 Health & Lifestyle": { "Human Body": 1, "Sleep & Rest": 1, "Mental Wellness": 1, "Habits & Routines": 1, "Nutrition": 1, "Longevity": 1 },
     "🚗 Automobiles & Machines": { "Cars & Engines": 1, "Bikes & Speed": 1, "Aircraft & Flight": 1, "Trains & Ships": 1, "Machines & Engineering": 1, "Future Transport": 1 },
     "🔮 Mysteries & Unexplained": { "Unsolved Mysteries": 1, "Space Mysteries": 1, "Ancient Enigmas": 1, "Illusions & Brain Tricks": 1, "Strange Phenomena": 1, "Myths & Legends": 1 },
+    // story mode: worker makes an AI cartoon story video for this category
+    "📖 Cartoon Stories": { "Horror Kahani": 1, "Mystery & Suspense": 1, "Twist Endings": 1, "Moral Stories": 1, "Funny Stories": 1, "Folk Tales": 1 },
   };
 
   const catSel = document.getElementById("category");

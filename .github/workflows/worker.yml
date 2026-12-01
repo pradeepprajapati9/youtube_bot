@@ -1,15 +1,13 @@
 name: Video worker (multi-user)
 
-# Runs on 6 slots a day. At EACH slot it (1) queues a fresh video for every
+# Runs on 2 slots a day. At EACH slot it (1) queues a fresh video for every
 # auto-daily user, then (2) builds + uploads it to that user's own channel.
-# So each user gets up to ~6 videos/day automatically. + a manual button.
+# So each user gets up to 2 videos/day automatically. + a manual button.
 on:
   schedule:
-    # 3 slots/day (users' channels), interleaved with the owner bot's 3 slots
-    # so together they stay within the project's ~6 uploads/day quota.
-    - cron: "30 5 * * *"    # 11:00 IST
-    - cron: "30 10 * * *"   # 16:00 IST
-    - cron: "0 16 * * *"    # 21:30 IST
+    # 2 slots/day = max 2 videos per user (quality > volume), timed for US viewers
+    - cron: "30 13 * * *"   # 19:00 IST = 9:30 AM US-East
+    - cron: "0 23 * * *"    # 04:30 IST = 6:00 PM US-East
   workflow_dispatch: {}
 
 concurrency:
