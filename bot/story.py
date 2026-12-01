@@ -48,13 +48,49 @@ def write_story(genre: str, ctx: str = "") -> dict:
         f"Last scene = a surprising ending plus '{follow}'. Title in {lang}, under 60 chars, ends "
         f"with #Shorts. description = 2 short lines in {lang}. tags = 8-12 lowercase search tags."
     )
-    raw = gemini_call(prompt, timeout=60)
-    if not raw:
-        raise RuntimeError("story: Gemini returned nothing")
-    data = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
-    if len(data.get("scenes") or []) < 3:
-        raise RuntimeError("story: too few scenes")
-    return data
+    last = "no reply"
+    for attempt in range(3):
+        raw = gemini_call(prompt, timeout=60)
+        try:
+            data = json.loads(raw[raw.find("{"): raw.rfind("}") + 1]) if raw else None
+        except Exception as ex:
+            data = None
+            last = f"bad JSON ({str(ex)[:60]})"
+        if data is None:
+            last = last if raw else "no reply"
+        else:
+            data["scenes"] = _normalize_scenes(data.get("scenes") or data.get("Scenes") or [])
+            if len(data["scenes"]) >= 3:
+                return data
+            last = f"only {len(data['scenes'])} usable scenes"
+        print(f"[story] attempt {attempt + 1}/3 unusable: {last}")
+    raise RuntimeError(f"story: Gemini gave no usable story ({last})")
+
+
+def _pick(d: dict, *keys) -> str:
+    # Gemini sometimes renames keys (text/line/Narration...) -> accept any of them
+    low = {str(k).lower(): v for k, v in d.items()}
+    for k in keys:
+        v = low.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
+
+
+def _normalize_scenes(scenes) -> list:
+    out = []
+    for sc in scenes if isinstance(scenes, list) else []:
+        if isinstance(sc, str):
+            sc = {"narration": sc}
+        if not isinstance(sc, dict):
+            continue
+        narr = _pick(sc, "narration", "text", "line", "voiceover", "dialogue", "script", "story")
+        if not narr:
+            continue
+        out.append({"narration": narr,
+                    "narration_en": _pick(sc, "narration_en", "english", "translation"),
+                    "image": _pick(sc, "image", "image_prompt", "visual", "scene", "description")})
+    return out
 
 
 def _fit_frame(path):
